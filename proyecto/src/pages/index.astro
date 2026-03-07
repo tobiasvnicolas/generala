@@ -1,0 +1,353 @@
+---
+import '../styles/global.css';
+import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
+---
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Generala</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+</head>
+<body>
+  <div id="app">
+    <!-- Encabezado -->
+    <header>
+      <h1>&#9856; Generala &#9856;</h1>
+    </header>
+
+    <!-- Tapete central -->
+    <main id="tapete">
+      <!-- Área de dados -->
+      <div id="dice-area">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div class="die-wrapper" data-index={i} id={`die-${i}`}>
+            <img src="/dice/1.svg" alt={`Dado ${i + 1}`} draggable="false" />
+          </div>
+        ))}
+      </div>
+
+      <!-- Controles -->
+      <div id="controls">
+        <div id="turn-indicator" class="human">Tu turno</div>
+        <span id="roll-info">Tiro 0 / 3</span>
+        <button id="btn-roll">Tirar</button>
+        <div id="ai-message"></div>
+      </div>
+    </main>
+
+    <!-- Panel lateral de puntuación -->
+    <aside id="score-panel">
+      <h2>Puntuación</h2>
+      <table id="score-table">
+        <thead>
+          <tr>
+            <th>Categoría</th>
+            <th>Tú</th>
+            <th>IA</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ALL_CATEGORIES.map((cat) => (
+            <tr id={`row-${cat}`}>
+              <td>{CATEGORY_LABELS[cat]}</td>
+              <td class="score-cell" id={`human-${cat}`} data-cat={cat}>—</td>
+              <td class="score-cell" id={`ai-${cat}`}>—</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr class="score-total-row">
+            <td>Total</td>
+            <td id="human-total">0</td>
+            <td id="ai-total">0</td>
+          </tr>
+        </tfoot>
+      </table>
+    </aside>
+
+    <!-- Overlay animación de lanzamiento -->
+    <div id="roll-overlay">
+      <div class="roll-anim-inner">
+        <div class="dice-tumble">
+          <div class="tumble-die"></div>
+          <div class="tumble-die"></div>
+          <div class="tumble-die"></div>
+          <div class="tumble-die"></div>
+          <div class="tumble-die"></div>
+        </div>
+        <div class="roll-label" id="roll-overlay-label">Tirando...</div>
+      </div>
+    </div>
+
+    <!-- Modal fin de partida -->
+    <div id="game-over-modal">
+      <div class="modal-card">
+        <h2>¡Partida terminada!</h2>
+        <div id="winner-label" class="winner-label"></div>
+        <div id="final-scores" class="scores-final"></div>
+        <button id="btn-new-game">Nueva partida</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    import {
+      createInitialState, saveState, loadState, clearState,
+      scoreHuman, scoreAi, isGameOver,
+    } from '../lib/state';
+    import { rollDice } from '../lib/dice';
+    import { calculateScore, getScoringOptions } from '../lib/scoring';
+    import { simulateAiTurn } from '../lib/ai';
+    import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
+    import type { GameState, CategoryId } from '../lib/types';
+
+    // ─── Estado ───────────────────────────────────────────────────────────────
+    let state: GameState = loadState() ?? createInitialState();
+
+    // ─── Referencias DOM ──────────────────────────────────────────────────────
+    const btnRoll        = document.getElementById('btn-roll')!      as HTMLButtonElement;
+    const rollOverlay    = document.getElementById('roll-overlay')!;
+    const rollLabel      = document.getElementById('roll-overlay-label')!;
+    const turnIndicator  = document.getElementById('turn-indicator')!;
+    const rollInfo       = document.getElementById('roll-info')!;
+    const aiMsg          = document.getElementById('ai-message')!;
+    const gameOverModal  = document.getElementById('game-over-modal')!;
+    const winnerLabel    = document.getElementById('winner-label')!;
+    const finalScores    = document.getElementById('final-scores')!;
+    const btnNewGame     = document.getElementById('btn-new-game')!;
+    const humanTotal     = document.getElementById('human-total')!;
+    const aiTotal        = document.getElementById('ai-total')!;
+
+    function getDieEl(i: number) {
+      return document.getElementById(`die-${i}`) as HTMLDivElement;
+    }
+
+    // ─── Render ───────────────────────────────────────────────────────────────
+    function renderDice() {
+      state.dice.forEach((die, i) => {
+        const wrapper = getDieEl(i);
+        const img     = wrapper.querySelector('img') as HTMLImageElement;
+        img.src       = `/dice/${die.value}.svg`;
+        img.alt       = `Dado ${die.value}`;
+        wrapper.classList.toggle('locked',   die.locked);
+        wrapper.classList.toggle(
+          'inactive',
+          state.phase !== 'rolling' || state.rollCount === 0 || state.currentPlayer !== 'human'
+        );
+      });
+    }
+
+    function renderScores() {
+      const isServida = state.rollCount === 1;
+      const options   = (state.phase === 'scoring' && state.currentPlayer === 'human')
+        ? getScoringOptions(state.dice, isServida, state.human.scores)
+        : [];
+      const optMap    = new Map(options.map((o) => [o.category, o]));
+
+      ALL_CATEGORIES.forEach((cat) => {
+        const hCell = document.getElementById(`human-${cat}`)!;
+        const aCell = document.getElementById(`ai-${cat}`)!;
+
+        // Celda humano
+        const hEntry = state.human.scores[cat];
+        if (hEntry.scored) {
+          hCell.textContent = hEntry.value === 0 ? '✗' : String(hEntry.value);
+          hCell.className   = `score-cell ${hEntry.value === 0 ? 'scored-zero' : 'scored'}`;
+          (hCell as HTMLElement).style.cursor = 'default';
+        } else if (state.phase === 'scoring' && state.currentPlayer === 'human') {
+          const opt = optMap.get(cat);
+          if (opt) {
+            hCell.textContent = opt.valid ? `+${opt.score}` : '(0)';
+            hCell.className   = 'score-cell available';
+            hCell.dataset.cat  = cat;
+          } else {
+            hCell.textContent = '—';
+            hCell.className   = 'score-cell';
+          }
+        } else {
+          hCell.textContent = '—';
+          hCell.className   = 'score-cell';
+        }
+
+        // Celda IA
+        const aEntry = state.ai.scores[cat];
+        if (aEntry.scored) {
+          aCell.textContent = aEntry.value === 0 ? '✗' : String(aEntry.value);
+          aCell.className   = `score-cell ${aEntry.value === 0 ? 'scored-zero' : 'scored'}`;
+        } else {
+          aCell.textContent = '—';
+          aCell.className   = 'score-cell';
+        }
+      });
+
+      humanTotal.textContent = String(state.human.total);
+      aiTotal.textContent    = String(state.ai.total);
+    }
+
+    function renderControls() {
+      const isHuman = state.currentPlayer === 'human';
+      const canRoll = isHuman && state.rollCount < 3 && state.phase === 'rolling';
+      btnRoll.disabled      = !canRoll;
+      rollInfo.textContent  = `Tiro ${state.rollCount} / 3`;
+      turnIndicator.textContent = isHuman ? 'Tu turno' : 'Turno de la IA';
+      turnIndicator.className   = isHuman ? 'human' : 'ai';
+    }
+
+    function renderAiMessage(msg: string) {
+      aiMsg.textContent = msg;
+      aiMsg.classList.toggle('visible', msg.length > 0);
+    }
+
+    function renderAll() {
+      renderDice();
+      renderScores();
+      renderControls();
+      renderAiMessage(state.aiMessage ?? '');
+    }
+
+    // ─── Animación lanzamiento ────────────────────────────────────────────────
+    function showRollAnimation(label = 'Tirando...'): Promise<void> {
+      return new Promise((resolve) => {
+        rollLabel.textContent = label;
+        rollOverlay.classList.remove('fadeout');
+        rollOverlay.classList.add('active');
+        setTimeout(() => {
+          rollOverlay.classList.add('fadeout');
+          setTimeout(() => {
+            rollOverlay.classList.remove('active', 'fadeout');
+            resolve();
+          }, 350);
+        }, 1100);
+      });
+    }
+
+    function delay(ms: number): Promise<void> {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+
+    // ─── Turno humano: tirar ──────────────────────────────────────────────────
+    btnRoll.addEventListener('click', async () => {
+      if (state.phase !== 'rolling' || state.currentPlayer !== 'human' || state.rollCount >= 3) return;
+      btnRoll.disabled = true;
+      await showRollAnimation('Tirando...');
+      state.dice = rollDice(state.dice);
+      state.rollCount++;
+      if (state.rollCount === 3) {
+        // Tercer tiro: pasar automáticamente a fase de anotación
+        state.phase = 'scoring';
+      }
+      saveState(state);
+      renderAll();
+    });
+
+    // ─── Trabar dados ─────────────────────────────────────────────────────────
+    for (let i = 0; i < 5; i++) {
+      getDieEl(i).addEventListener('click', () => {
+        if (
+          state.phase !== 'rolling'  ||
+          state.rollCount === 0      ||
+          state.currentPlayer !== 'human'
+        ) return;
+        state.dice[i] = { ...state.dice[i], locked: !state.dice[i].locked };
+        // Después del 2do tiro con todos trabados → forzar anotación
+        if (state.rollCount >= 2 && state.dice.every((d) => d.locked)) {
+          state.phase = 'scoring';
+        }
+        saveState(state);
+        renderDice();
+        renderControls();
+        renderScores();
+      });
+    }
+
+    // ─── Botón para anotar (click en celda de score) ──────────────────────────
+    document.getElementById('score-table')!.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      if (!target.classList.contains('available')) return;
+      if (state.phase !== 'scoring' || state.currentPlayer !== 'human') return;
+      const cat       = target.dataset.cat as CategoryId;
+      const isServida = state.rollCount === 1;
+      state = scoreHuman(state, cat, isServida);
+      saveState(state);
+      renderAll();
+      if (state.phase === 'game_over') {
+        setTimeout(showGameOver, 400);
+      } else if (state.phase === 'ai_turn') {
+        setTimeout(runAiTurn, 700);
+      }
+    });
+
+    // ─── Turno de la IA ───────────────────────────────────────────────────────
+    async function runAiTurn() {
+      if (state.phase !== 'ai_turn') return;
+      renderAiMessage('La IA está pensando...');
+      await delay(500);
+
+      const { steps, chosenCategory, finalDice } = simulateAiTurn(
+        state.dice,
+        state.ai.scores
+      );
+
+      for (const step of steps) {
+        await showRollAnimation(`IA – Tiro ${step.rollNumber}`);
+        state.dice      = step.dice;
+        state.rollCount = step.rollNumber;
+        renderDice();
+        await delay(350);
+      }
+
+      const isServida = steps.length === 1;
+      const catLabel  = CATEGORY_LABELS[chosenCategory];
+      const score     = calculateScore(finalDice, chosenCategory, isServida, state.ai.scores);
+
+      renderAiMessage(`IA anota "${catLabel}": ${score} pts`);
+      await delay(900);
+
+      state = scoreAi(state, chosenCategory, finalDice, isServida);
+      saveState(state);
+      renderAll();
+
+      if (state.phase === 'game_over') {
+        setTimeout(showGameOver, 800);
+      }
+    }
+
+    // ─── Fin de partida ───────────────────────────────────────────────────────
+    function showGameOver() {
+      const w = state.winner;
+      winnerLabel.textContent =
+        w === 'human' ? '🏆 ¡Ganaste!' :
+        w === 'ai'    ? '🤖 Ganó la IA' :
+                        '🤝 ¡Empate!';
+      winnerLabel.style.color =
+        w === 'human' ? '#80ff99' :
+        w === 'ai'    ? '#ff9999' :
+                        '#f0c040';
+      finalScores.innerHTML =
+        `Tú: <b>${state.human.total} pts</b><br>IA: <b>${state.ai.total} pts</b>`;
+      gameOverModal.classList.add('active');
+    }
+
+    btnNewGame.addEventListener('click', () => {
+      clearState();
+      state = createInitialState();
+      gameOverModal.classList.remove('active');
+      renderAll();
+    });
+
+    // ─── Arranque ─────────────────────────────────────────────────────────────
+    if (state.phase === 'ai_turn') {
+      renderAll();
+      setTimeout(runAiTurn, 800);
+    } else if (state.phase === 'game_over') {
+      renderAll();
+      showGameOver();
+    } else {
+      renderAll();
+    }
+  </script>
+</body>
+</html>
