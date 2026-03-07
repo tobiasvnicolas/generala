@@ -18,7 +18,7 @@ import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
   <div id="app">
     <!-- Encabezado -->
     <header>
-      <button id="btn-reset" title="Nueva partida">↺ Nueva partida</button>
+      <button id="btn-reset" title="Nueva partida"><span class="reset-icon">↺</span><span class="reset-label">&nbsp;Nueva partida</span></button>
       <h1>&#9856; Generala &#9856;</h1>
     </header>
 
@@ -349,11 +349,23 @@ import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
       renderAll();
     });
 
-    document.getElementById('btn-reset')!.addEventListener('click', () => {
-      clearState();
-      state = createInitialState();
-      gameOverModal.classList.remove('active');
-      renderAll();
+    const btnReset = document.getElementById('btn-reset')!;
+    btnReset.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!btnReset.classList.contains('open')) {
+        btnReset.classList.add('open');
+      } else {
+        btnReset.classList.remove('open');
+        clearState();
+        state = createInitialState();
+        gameOverModal.classList.remove('active');
+        renderAll();
+      }
+    });
+    document.addEventListener('click', () => {
+      if (btnReset.classList.contains('open')) {
+        btnReset.classList.remove('open');
+      }
     });
 
     // ─── Arranque ─────────────────────────────────────────────────────────────
