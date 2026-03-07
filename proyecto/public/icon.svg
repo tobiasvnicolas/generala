@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Fondo verde oscuro (cubre toda la pantalla para maskable) -->
+  <rect width="512" height="512" fill="#1a4a2e"/>
+  <!-- Cara del dado centrada (280x280) -->
+  <rect x="116" y="116" width="280" height="280" rx="44" fill="#fafafa" stroke="#2e8b57" stroke-width="8"/>
+  <!-- 4 puntos (dado 4) -->
+  <circle cx="186" cy="186" r="26" fill="#1a4a2e"/>
+  <circle cx="326" cy="186" r="26" fill="#1a4a2e"/>
+  <circle cx="186" cy="326" r="26" fill="#1a4a2e"/>
+  <circle cx="326" cy="326" r="26" fill="#1a4a2e"/>
+</svg>

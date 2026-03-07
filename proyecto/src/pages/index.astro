@@ -9,12 +9,16 @@ import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Generala</title>
+  <meta name="theme-color" content="#1a4a2e" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
 </head>
 <body>
   <div id="app">
     <!-- Encabezado -->
     <header>
+      <button id="btn-reset" title="Nueva partida">↺ Nueva partida</button>
       <h1>&#9856; Generala &#9856;</h1>
     </header>
 
@@ -142,7 +146,9 @@ import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
 
     function renderScores() {
       const isServida = state.rollCount === 1;
-      const options   = (state.phase === 'scoring' && state.currentPlayer === 'human')
+      const canScore  = state.currentPlayer === 'human' &&
+        (state.phase === 'scoring' || (state.phase === 'rolling' && state.rollCount >= 1));
+      const options   = canScore
         ? getScoringOptions(state.dice, isServida, state.human.scores)
         : [];
       const optMap    = new Map(options.map((o) => [o.category, o]));
@@ -157,7 +163,7 @@ import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
           hCell.textContent = hEntry.value === 0 ? '✗' : String(hEntry.value);
           hCell.className   = `score-cell ${hEntry.value === 0 ? 'scored-zero' : 'scored'}`;
           (hCell as HTMLElement).style.cursor = 'default';
-        } else if (state.phase === 'scoring' && state.currentPlayer === 'human') {
+        } else if (canScore) {
           const opt = optMap.get(cat);
           if (opt) {
             hCell.textContent = opt.valid ? `+${opt.score}` : '(0)';
@@ -246,14 +252,17 @@ import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
     // ─── Trabar dados ─────────────────────────────────────────────────────────
     for (let i = 0; i < 5; i++) {
       getDieEl(i).addEventListener('click', () => {
-        if (
-          state.phase !== 'rolling'  ||
-          state.rollCount === 0      ||
-          state.currentPlayer !== 'human'
-        ) return;
+        if (state.currentPlayer !== 'human' || state.rollCount === 0) return;
+        // Permitir desbloquear si la fase de anotación fue disparada por
+        // todos trabados (rollCount < 3, no por el tercer tiro natural)
+        if (state.phase !== 'rolling' && !(state.phase === 'scoring' && state.rollCount < 3)) return;
         state.dice[i] = { ...state.dice[i], locked: !state.dice[i].locked };
-        // Después del 2do tiro con todos trabados → forzar anotación
-        if (state.rollCount >= 2 && state.dice.every((d) => d.locked)) {
+        // Si veníamos de «todos trabados», volver a fase de tiro
+        if (state.phase === 'scoring') {
+          state.phase = 'rolling';
+        }
+        // Auto-avanzar a anotación si todos quedan trabados tras 1er+ tiro
+        if (state.phase === 'rolling' && state.rollCount >= 1 && state.dice.every((d) => d.locked)) {
           state.phase = 'scoring';
         }
         saveState(state);
@@ -267,7 +276,9 @@ import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
     document.getElementById('score-table')!.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
       if (!target.classList.contains('available')) return;
-      if (state.phase !== 'scoring' || state.currentPlayer !== 'human') return;
+      const allowScore = state.currentPlayer === 'human' &&
+        (state.phase === 'scoring' || (state.phase === 'rolling' && state.rollCount >= 1));
+      if (!allowScore) return;
       const cat       = target.dataset.cat as CategoryId;
       const isServida = state.rollCount === 1;
       state = scoreHuman(state, cat, isServida);
@@ -332,6 +343,13 @@ import { ALL_CATEGORIES, CATEGORY_LABELS } from '../lib/types';
     }
 
     btnNewGame.addEventListener('click', () => {
+      clearState();
+      state = createInitialState();
+      gameOverModal.classList.remove('active');
+      renderAll();
+    });
+
+    document.getElementById('btn-reset')!.addEventListener('click', () => {
       clearState();
       state = createInitialState();
       gameOverModal.classList.remove('active');
